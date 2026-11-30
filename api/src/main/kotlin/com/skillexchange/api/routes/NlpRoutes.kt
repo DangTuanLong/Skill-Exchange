@@ -131,7 +131,7 @@ fun Route.nlpRoutes(
 
                 val extractionResult = if (aiService != null) {
                     try {
-                        withTimeout(20000L) {
+                        withTimeout(30000L) {
                             aiService.extractSkillsFromText(req.text)
                         }
                     } catch (e: Exception) {
@@ -209,7 +209,7 @@ fun Route.nlpRoutes(
                     }
 
                     val extractionResult = withContext(Dispatchers.IO) {
-                        withTimeout(150000L) {
+                        withTimeout(110000L) {
                             val coroutineCtx = currentCoroutineContext()
                             if (isJson) {
                                 val req = try {
@@ -225,6 +225,13 @@ fun Route.nlpRoutes(
                                 if (aiService != null) {
                                     try {
                                         aiService.extractSkillsFromText(req.text)
+                                    } catch (e: AISkillExtractionService.AIServiceTemporaryException) {
+                                        val fallbackSkills = skillExtractionService.extractSkills(req.text)
+                                        AIExtractionResult(
+                                            profileSummary = null,
+                                            skills = fallbackSkills,
+                                            warning = "Hệ thống AI đang quá tải, đang dùng bộ trích xuất cơ bản."
+                                        )
                                     } catch (e: Exception) {
                                         throw DocumentParseException(
                                             HttpStatusCode.UnprocessableEntity,
@@ -296,6 +303,25 @@ fun Route.nlpRoutes(
                                 if (aiService != null) {
                                     try {
                                         aiService.extractSkillsFromMultimodal(bytes, mimeType, fileName)
+                                    } catch (aiEx: AISkillExtractionService.AIServiceTemporaryException) {
+                                        val lowerFile = fileName.lowercase()
+                                        val isPlainTextDoc = lowerFile.endsWith(".txt") || lowerFile.endsWith(".md") ||
+                                            mimeType.startsWith("text/plain") || mimeType.startsWith("text/markdown")
+                                        if (isPlainTextDoc) {
+                                            val plainText = bytes.toString(Charsets.UTF_8)
+                                            val fallbackSkills = skillExtractionService.extractSkills(plainText)
+                                            AIExtractionResult(
+                                                profileSummary = null,
+                                                skills = fallbackSkills,
+                                                warning = "Hệ thống AI đang quá tải, đang dùng bộ trích xuất cơ bản."
+                                            )
+                                        } else {
+                                            throw DocumentParseException(
+                                                HttpStatusCode.ServiceUnavailable,
+                                                ErrorCodes.SERVER_BUSY,
+                                                aiEx.message ?: "Dịch vụ AI đang quá tải tạm thời. Vui lòng thử lại sau vài giây."
+                                            )
+                                        }
                                     } catch (aiEx: Exception) {
                                         throw DocumentParseException(
                                             HttpStatusCode.UnprocessableEntity,
@@ -329,7 +355,7 @@ fun Route.nlpRoutes(
                         ApiError(
                             status = 504,
                             code = ErrorCodes.QUERY_TIMEOUT,
-                            message = "Xử lý tài liệu quá thời gian quy định (timeout 150s). Vui lòng thử lại với tệp nhỏ hơn."
+                            message = "Xử lý tài liệu quá thời gian quy định (timeout 110s). Vui lòng thử lại với tệp nhỏ hơn."
                         )
                     )
                 } catch (e: DocumentParseException) {

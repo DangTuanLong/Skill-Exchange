@@ -55,7 +55,7 @@ fun provideHttpClient(context: Context, tokenManager: TokenManager): HttpClient 
         }
 
         install(HttpTimeout) {
-            requestTimeoutMillis = Constants.SOCKET_TIMEOUT_MS
+            requestTimeoutMillis = Constants.REQUEST_TIMEOUT_MS
             connectTimeoutMillis = Constants.CONNECT_TIMEOUT_MS
             socketTimeoutMillis = Constants.SOCKET_TIMEOUT_MS
         }

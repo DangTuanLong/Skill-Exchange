@@ -334,4 +334,58 @@ class DocumentNlpRoutesTest {
             assertEquals(ErrorCodes.SERVER_BUSY, error.code)
         }
     }
+
+    @Test
+    fun testExtractSkillsDocument_txtFallbackToLocalExtractionWhenAiTemporarilyUnavailable() = testApp { client ->
+        coEvery { mockAIService.extractSkillsFromMultimodal(any(), any(), any()) } throws
+            AISkillExtractionService.AIServiceTemporaryException("Dịch vụ AI đang quá tải tạm thời. Vui lòng thử lại sau vài giây.")
+
+        val txtContent = "Kinh nghiệm lập trình Python và Java nhiều năm."
+        val response = client.post("/api/nlp/extract-skills-document") {
+            header(HttpHeaders.Authorization, "Bearer ${createTestJwt("txt-fallback-user")}")
+            setBody(
+                MultiPartFormDataContent(
+                    formData {
+                        append("file", txtContent.toByteArray(Charsets.UTF_8), Headers.build {
+                            append(HttpHeaders.ContentType, "text/plain")
+                            append(HttpHeaders.ContentDisposition, "filename=\"resume.txt\"")
+                        })
+                    }
+                )
+            )
+        }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val body = Json.decodeFromString<ExtractSkillsResponse>(response.bodyAsText())
+        assertTrue(body.success)
+        assertTrue(body.warning?.contains("quá tải") == true)
+        val names = body.data.map { it.skillName }
+        assertTrue(names.contains("Python"))
+        assertTrue(names.contains("Java"))
+    }
+
+    @Test
+    fun testExtractSkillsDocument_pdfReturns503FriendlyErrorWhenAiTemporarilyUnavailable() = testApp { client ->
+        coEvery { mockAIService.extractSkillsFromMultimodal(any(), any(), any()) } throws
+            AISkillExtractionService.AIServiceTemporaryException("Dịch vụ AI đang quá tải tạm thời. Vui lòng thử lại sau vài giây.")
+
+        val response = client.post("/api/nlp/extract-skills-document") {
+            header(HttpHeaders.Authorization, "Bearer ${createTestJwt("pdf-503-user")}")
+            setBody(
+                MultiPartFormDataContent(
+                    formData {
+                        append("file", "%PDF-1.4 fake".toByteArray(Charsets.UTF_8), Headers.build {
+                            append(HttpHeaders.ContentType, "application/pdf")
+                            append(HttpHeaders.ContentDisposition, "filename=\"cv.pdf\"")
+                        })
+                    }
+                )
+            )
+        }
+
+        assertEquals(HttpStatusCode.ServiceUnavailable, response.status)
+        val error = Json.decodeFromString<ApiError>(response.bodyAsText())
+        assertEquals(ErrorCodes.SERVER_BUSY, error.code)
+        assertTrue(error.message.contains("quá tải"))
+    }
 }

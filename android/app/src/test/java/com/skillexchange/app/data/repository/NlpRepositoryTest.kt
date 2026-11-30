@@ -153,4 +153,57 @@ class NlpRepositoryTest {
         assertEquals("Tài liệu dài hơn 10.000 ký tự", result.getOrNull()?.warning)
         assertEquals("Lập trình viên đam mê công nghệ", result.getOrNull()?.profileSummary)
     }
+
+    @Test
+    fun extractSkillsWithResult_PreservesWarningAndDoesNotDuplicateAuthHeader() = runTest {
+        val capturedAuthHeaders = mutableListOf<List<String>>()
+        val responseJson = """
+        {
+            "success": true,
+            "data": [
+                {
+                    "skillId": 1,
+                    "skillName": "Kotlin",
+                    "categoryId": 1,
+                    "categoryName": "Lập trình",
+                    "confidence": 0.9,
+                    "matchType": "AI_EXTRACTION",
+                    "matchedTerm": "Kotlin",
+                    "suggestedLevel": 4
+                }
+            ],
+            "warning": "Đang xử lý ở chế độ ngoại tuyến.",
+            "profileSummary": "Kỹ sư di động"
+        }
+        """.trimIndent()
+
+        val client = HttpClient(MockEngine) {
+            install(ContentNegotiation) {
+                json(Json { ignoreUnknownKeys = true })
+            }
+            engine {
+                addHandler { request ->
+                    capturedAuthHeaders.add(request.headers.getAll(HttpHeaders.Authorization).orEmpty())
+                    respond(
+                        content = responseJson,
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+                    )
+                }
+            }
+        }
+
+        val tokenManager = TokenManager(null).apply { saveAccessToken("test_token") }
+        val repo = NlpRepositoryImpl(NlpRemoteDataSource(client), tokenManager)
+
+        val result = repo.extractSkillsWithResult("Mình làm Android Kotlin 3 năm")
+        assertTrue(result.isSuccess)
+        val doc = result.getOrNull()!!
+        assertEquals(1, doc.skills.size)
+        assertEquals(4, doc.skills.first().suggestedLevel)
+        assertEquals("Đang xử lý ở chế độ ngoại tuyến.", doc.warning)
+        assertEquals("Kỹ sư di động", doc.profileSummary)
+        // Không gắn thủ công Authorization ở NlpRepositoryImpl (để Ktor Auth plugin xử lý)
+        assertEquals(listOf(emptyList<String>()), capturedAuthHeaders)
+    }
 }

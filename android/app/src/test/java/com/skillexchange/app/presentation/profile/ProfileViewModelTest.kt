@@ -741,6 +741,85 @@ class ProfileViewModelTest {
         job.cancel()
     }
 
+    @Test
+    fun `RequestSkillExtraction preserves warning and suggestedLevel and blocks concurrent duplicate calls`() = runTest {
+        var extractCallCount = 0
+        val mockNlpRepo = object : com.skillexchange.app.domain.repository.INlpRepository {
+            override suspend fun extractSkills(text: String) = Result.success(emptyList<com.skillexchange.app.data.remote.nlp.ExtractedSkillDto>())
+            override suspend fun extractSkillsFromDocument(fileBytes: ByteArray, fileName: String) = Result.success(emptyList<com.skillexchange.app.data.remote.nlp.ExtractedSkillDto>())
+            override suspend fun extractSkillsWithResult(text: String): Result<com.skillexchange.app.domain.repository.DocumentExtractionResult> {
+                extractCallCount++
+                kotlinx.coroutines.delay(500)
+                return Result.success(
+                    com.skillexchange.app.domain.repository.DocumentExtractionResult(
+                        skills = listOf(
+                            com.skillexchange.app.data.remote.nlp.ExtractedSkillDto(
+                                skillId = 7,
+                                skillName = "Kotlin",
+                                categoryId = 1,
+                                categoryName = "Lập trình",
+                                confidence = 0.95,
+                                matchType = "AI_EXTRACTION",
+                                matchedTerm = "Kotlin",
+                                suggestedLevel = 4
+                            )
+                        ),
+                        warning = "Đang xử lý ở chế độ ngoại tuyến."
+                    )
+                )
+            }
+        }
+
+        mockSkillRepository.skillsList.clear()
+        val viewModel = ProfileViewModel(mockProfileRepository, mockSkillRepository, nlpRepo = mockNlpRepo)
+        advanceUntilIdle()
+
+        viewModel.onIntent(ProfileIntent.BioChanged("Lập trình Kotlin 3 năm"))
+        // Gửi 2 lần liên tiếp trước khi request đầu tiên hoàn tất
+        viewModel.onIntent(ProfileIntent.RequestSkillExtraction)
+        viewModel.onIntent(ProfileIntent.RequestSkillExtraction)
+        advanceUntilIdle()
+
+        assertEquals(1, extractCallCount)
+        assertTrue(viewModel.state.value.showSkillExtractionSheet)
+        assertEquals("Đang xử lý ở chế độ ngoại tuyến.", viewModel.state.value.extractionWarning)
+        assertEquals(4, viewModel.state.value.extractedSkills.first().level)
+    }
+
+    @Test
+    fun `PreviewProficiency updates UI level without calling repository until SetProficiency`() = runTest {
+        var addSkillCallCount = 0
+        val countingSkillRepo = object : ISkillRepository {
+            override suspend fun getCategories(): Result<List<SkillCategory>> = Result.success(emptyList())
+            override suspend fun getUserSkills(userId: String): Result<List<UserSkill>> = Result.success(
+                listOf(UserSkill("us1", 10, "Kotlin", "Lập trình", SkillType.HAVE, 2))
+            )
+            override suspend fun addUserSkill(skillId: Int, type: String, proficiencyLevel: Int, note: String?): Result<UserSkill> {
+                addSkillCallCount++
+                return Result.success(UserSkill("us1", skillId, "Kotlin", "Lập trình", SkillType.HAVE, proficiencyLevel))
+            }
+            override suspend fun removeUserSkill(userSkillId: String): Result<Boolean> = Result.success(true)
+        }
+
+        val viewModel = ProfileViewModel(mockProfileRepository, countingSkillRepo)
+        advanceUntilIdle()
+
+        viewModel.onIntent(ProfileIntent.SelectSkillForEdit("us1"))
+        viewModel.onIntent(ProfileIntent.PreviewProficiency(3))
+        viewModel.onIntent(ProfileIntent.PreviewProficiency(4))
+        viewModel.onIntent(ProfileIntent.PreviewProficiency(5))
+        advanceUntilIdle()
+
+        assertEquals(5, viewModel.state.value.proficiencyLevel)
+        assertEquals(0, addSkillCallCount)
+
+        viewModel.onIntent(ProfileIntent.SetProficiency(5))
+        advanceUntilIdle()
+
+        assertEquals(1, addSkillCallCount)
+        assertEquals(5, viewModel.state.value.mySkills.first().proficiencyLevel)
+    }
+
     private fun createDummyUri(): android.net.Uri {
         return android.net.TestUri()
     }

@@ -2,29 +2,35 @@ package com.skillexchange.app.data.repository
 
 import com.skillexchange.app.core.security.TokenManager
 import com.skillexchange.app.data.remote.nlp.ExtractedSkillDto
-import com.skillexchange.app.data.remote.nlp.NlpApiErrorDto
 import com.skillexchange.app.data.remote.nlp.NlpRemoteDataSource
 import com.skillexchange.app.domain.repository.DocumentExtractionResult
 import com.skillexchange.app.domain.repository.INlpRepository
 import io.ktor.client.call.body
 import io.ktor.client.plugins.ResponseException
-import kotlinx.serialization.json.Json
 
 class NlpRepositoryImpl(
     private val remoteDataSource: NlpRemoteDataSource,
     private val tokenManager: TokenManager
 ) : INlpRepository {
 
-    private val json = Json { ignoreUnknownKeys = true }
+    override suspend fun extractSkills(text: String): Result<List<ExtractedSkillDto>> =
+        extractSkillsWithResult(text).map { it.skills }
 
-    override suspend fun extractSkills(text: String): Result<List<ExtractedSkillDto>> = runCatching {
-        val token = tokenManager.getAccessToken() ?: throw IllegalStateException("Chưa đăng nhập")
+    override suspend fun extractSkillsWithResult(text: String): Result<DocumentExtractionResult> = runCatching {
+        if (tokenManager.getAccessToken().isNullOrBlank()) {
+            throw IllegalStateException("Chưa đăng nhập")
+        }
         try {
-            val response = remoteDataSource.extractSkills(token, text)
+            // Không gắn Authorization thủ công để Ktor Auth Bearer plugin tự gắn & tự refresh khi 401
+            val response = remoteDataSource.extractSkills(accessToken = null, text = text)
             if (!response.success) {
                 throw RuntimeException("Gợi ý kỹ năng thất bại")
             }
-            response.data
+            DocumentExtractionResult(
+                skills = response.data,
+                warning = response.warning,
+                profileSummary = response.profileSummary
+            )
         } catch (e: ResponseException) {
             throw RuntimeException(parseErrorMessage(e, "Lỗi phân tích kỹ năng"))
         }
@@ -40,9 +46,15 @@ class NlpRepositoryImpl(
         fileBytes: ByteArray,
         fileName: String
     ): Result<DocumentExtractionResult> = runCatching {
-        val token = tokenManager.getAccessToken() ?: throw IllegalStateException("Chưa đăng nhập")
+        if (tokenManager.getAccessToken().isNullOrBlank()) {
+            throw IllegalStateException("Chưa đăng nhập")
+        }
         try {
-            val response = remoteDataSource.extractSkillsFromDocument(token, fileBytes, fileName)
+            val response = remoteDataSource.extractSkillsFromDocument(
+                accessToken = null,
+                fileBytes = fileBytes,
+                fileName = fileName
+            )
             if (!response.success) {
                 throw RuntimeException("Gợi ý kỹ năng từ tài liệu thất bại")
             }
@@ -62,11 +74,6 @@ class NlpRepositoryImpl(
         } catch (_: Exception) {
             ""
         }
-        val parsedError = try {
-            json.decodeFromString<NlpApiErrorDto>(errorBody)
-        } catch (_: Exception) {
-            null
-        }
-        return parsedError?.message ?: "$prefix: ${e.response.status.value}"
+        return NlpRemoteDataSource.parseErrorMessage(errorBody, "$prefix: ${e.response.status.value}")
     }
 }

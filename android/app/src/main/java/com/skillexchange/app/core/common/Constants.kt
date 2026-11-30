@@ -15,9 +15,10 @@ object Constants {
     const val SUPABASE_ANON_KEY = "sb_publishable_jkwnAPPq27Xb_zRLd3pMEQ_pZdCzXkT"
 
     // ─── Timeouts (milliseconds) ────────────────────────────────────
-    const val CONNECT_TIMEOUT_MS = 15_000L
-    const val REQUEST_TIMEOUT_MS = 150_000L
-    const val SOCKET_TIMEOUT_MS  = 150_000L
+    const val CONNECT_TIMEOUT_MS     = 15_000L
+    const val REQUEST_TIMEOUT_MS     = 30_000L
+    const val SOCKET_TIMEOUT_MS      = 30_000L
+    const val NLP_REQUEST_TIMEOUT_MS = 120_000L
 
     // ─── Auth Tokens ────────────────────────────────────────────────
     const val PREF_ACCESS_TOKEN          = "access_token"

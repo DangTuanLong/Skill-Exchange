@@ -138,7 +138,8 @@ fun ProfileSetupScreen(
             viewModel.onIntent(
                 ProfileIntent.UploadDocumentUri(
                     contentResolver = context.applicationContext.contentResolver,
-                    uri = uri
+                    uri = uri,
+                    isImageSource = true
                 )
             )
         }
@@ -767,11 +768,15 @@ fun ProfileSetupScreen(
                     ProfileProficiencySlider(
                         level = state.proficiencyLevel,
                         editingSkillName = editingSkill?.skillName,
-                        onLevelChange = { viewModel.onIntent(ProfileIntent.SetProficiency(it)) }
+                        onLevelPreview = { viewModel.onIntent(ProfileIntent.PreviewProficiency(it)) },
+                        onLevelCommit = { viewModel.onIntent(ProfileIntent.SetProficiency(it)) }
                     )
                 }
 
                 // Smart AI extraction row
+                val isAnyExtracting = state.isExtractingSkills || state.isExtractingDocument
+                val isImageScanning = state.isExtractingDocument && state.activeExtractionSource == ExtractionSource.IMAGE_OCR
+                val isDocumentUploading = state.isExtractingDocument && state.activeExtractionSource != ExtractionSource.IMAGE_OCR
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -781,7 +786,7 @@ fun ProfileSetupScreen(
                             focusManager.clearFocus()
                             viewModel.onIntent(ProfileIntent.RequestSkillExtraction)
                         },
-                        enabled = !state.isExtractingSkills,
+                        enabled = !isAnyExtracting,
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
@@ -804,16 +809,14 @@ fun ProfileSetupScreen(
                     OutlinedButton(
                         onClick = {
                             focusManager.clearFocus()
-                            if (!state.isExtractingDocument) {
-                                viewModel.onIntent(ProfileIntent.RequestOcrScan)
-                            }
+                            viewModel.onIntent(ProfileIntent.RequestOcrScan)
                         },
-                        enabled = !state.isExtractingDocument,
+                        enabled = !isAnyExtracting,
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                     ) {
-                        if (state.isExtractingDocument) {
+                        if (isImageScanning) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(14.dp),
                                 strokeWidth = 2.dp,
@@ -833,12 +836,12 @@ fun ProfileSetupScreen(
                             focusManager.clearFocus()
                             viewModel.onIntent(ProfileIntent.RequestDocumentUpload)
                         },
-                        enabled = !state.isExtractingDocument,
+                        enabled = !isAnyExtracting,
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                     ) {
-                        if (state.isExtractingDocument) {
+                        if (isDocumentUploading) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(14.dp),
                                 strokeWidth = 2.dp,
@@ -1047,6 +1050,7 @@ internal fun ProfileExtractionDialogsAndSheet(
                         contentType = { "extracted_skill" }
                     ) { item ->
                         val (badgeText, badgeBg, badgeTextColor) = when (item.skill.matchType) {
+                            "AI_EXTRACTION", "AI_GEMINI" -> Triple("Gợi ý AI", Color(0xFFECFDF5), Color(0xFF059669))
                             "EXACT" -> Triple("Chính xác", Color(0xFFECFDF5), Color(0xFF059669))
                             "ALIAS" -> Triple("Từ đồng nghĩa", Color(0xFFEFF6FF), Color(0xFF2563EB))
                             else -> Triple("Gần đúng", Color(0xFFFFFBEB), Color(0xFFD97706))
@@ -1273,9 +1277,12 @@ private fun ProfileUserSkillChip(
 private fun ProfileProficiencySlider(
     level: Int,
     editingSkillName: String?,
-    onLevelChange: (Int) -> Unit
+    onLevelPreview: (Int) -> Unit,
+    onLevelCommit: (Int) -> Unit
 ) {
     val labels = listOf("Mới học", "Cơ bản", "Trung bình", "Thành thạo", "Chuyên gia")
+    var latestLevel by remember { mutableIntStateOf(level) }
+    LaunchedEffect(level) { latestLevel = level }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1314,7 +1321,12 @@ private fun ProfileProficiencySlider(
         Spacer(modifier = Modifier.height(8.dp))
         Slider(
             value = level.toFloat(),
-            onValueChange = { onLevelChange(it.toInt()) },
+            onValueChange = {
+                val next = it.toInt()
+                latestLevel = next
+                onLevelPreview(next)
+            },
+            onValueChangeFinished = { onLevelCommit(latestLevel) },
             valueRange = 1f..5f,
             steps = 3,
             colors = SliderDefaults.colors(
