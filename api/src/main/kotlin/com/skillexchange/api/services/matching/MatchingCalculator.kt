@@ -2,9 +2,34 @@ package com.skillexchange.api.services.matching
 
 import com.skillexchange.api.models.matching.*
 import com.skillexchange.api.models.profile.AvailabilityWindowDto
+import java.text.Normalizer
 import kotlin.math.roundToInt
 
 object MatchingCalculator {
+
+    private val DIACRITICS_REGEX = Regex("\\p{M}+")
+    private val NON_ALNUM_SPACE_REGEX = Regex("[^a-z0-9\\s]")
+    private val MULTI_SPACE_REGEX = Regex("\\s+")
+
+    private val CITY_ALIASES = mapOf(
+        "tp hcm" to "ho chi minh",
+        "tphcm" to "ho chi minh",
+        "hcm" to "ho chi minh",
+        "ho chi minh" to "ho chi minh",
+        "sai gon" to "ho chi minh",
+        "saigon" to "ho chi minh",
+        "sg" to "ho chi minh",
+        "hn" to "ha noi",
+        "hanoi" to "ha noi",
+        "dn" to "da nang",
+        "danang" to "da nang",
+        "hp" to "hai phong",
+        "haiphong" to "hai phong",
+        "ct" to "can tho",
+        "cantho" to "can tho",
+        "dac lac" to "dak lak",
+        "daklak" to "dak lak"
+    )
 
     const val WEIGHT_SKILL_MATCH = 0.40
     const val WEIGHT_PROFICIENCY_FIT = 0.25
@@ -126,13 +151,39 @@ object MatchingCalculator {
     }
 
     /**
-     * LocationBonus: Cùng city = 1.0; khác city hoặc thiếu city = 0.3
+     * Chuẩn hóa tên tỉnh/thành phố về khóa so sánh đồng nhất (bỏ dấu, bỏ tiền tố TP./Thành phố/Tỉnh,
+     * ánh xạ các cách viết phổ biến như "TP.HCM" / "TP. Hồ Chí Minh" / "Sài Gòn" -> "ho chi minh").
+     */
+    fun normalizeCityKey(city: String?): String? {
+        if (city.isNullOrBlank()) return null
+        val replacedD = city.replace('đ', 'd').replace('Đ', 'd')
+        val decomposed = Normalizer.normalize(replacedD, Normalizer.Form.NFD)
+        val withoutMarks = DIACRITICS_REGEX.replace(decomposed, "")
+        val cleaned = NON_ALNUM_SPACE_REGEX
+            .replace(withoutMarks.lowercase(), " ")
+            .replace(MULTI_SPACE_REGEX, " ")
+            .trim()
+        if (cleaned.isEmpty()) return null
+
+        CITY_ALIASES[cleaned]?.let { return it }
+
+        val stripped = cleaned
+            .removePrefix("thanh pho ")
+            .removePrefix("tp ")
+            .removePrefix("tinh ")
+            .trim()
+        if (stripped.isEmpty()) return cleaned
+
+        return CITY_ALIASES[stripped] ?: stripped
+    }
+
+    /**
+     * LocationBonus: Cùng city (sau khi chuẩn hóa tên/dấu/viết tắt) = 1.0; khác city hoặc thiếu city = 0.3
      */
     fun calculateLocationBonus(cityA: String?, cityB: String?): Double {
-        if (cityA.isNullOrBlank() || cityB.isNullOrBlank()) {
-            return 0.3
-        }
-        return if (cityA.trim().equals(cityB.trim(), ignoreCase = true)) 1.0 else 0.3
+        val normA = normalizeCityKey(cityA) ?: return 0.3
+        val normB = normalizeCityKey(cityB) ?: return 0.3
+        return if (normA == normB) 1.0 else 0.3
     }
 
     /**

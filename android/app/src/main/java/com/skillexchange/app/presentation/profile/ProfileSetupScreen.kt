@@ -55,6 +55,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.skillexchange.app.R
+import com.skillexchange.app.core.ui.component.CityPickerBottomSheet
+import com.skillexchange.app.core.ui.component.CitySelectorField
 import com.skillexchange.app.core.ui.theme.*
 import com.skillexchange.app.presentation.auth.AuthTextField
 import kotlinx.coroutines.flow.collectLatest
@@ -78,6 +80,7 @@ fun ProfileSetupScreen(
     val focusManager = LocalFocusManager.current
     var visible by remember { mutableStateOf(false) }
     var showUnsavedChangesDialog by remember { mutableStateOf(false) }
+    var showCityPicker by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
 
     val hasChanges = remember(state.fullName, state.bio, state.city, state.avatarUrl, state.savedProfile) {
@@ -494,12 +497,13 @@ fun ProfileSetupScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    AuthTextField(
-                        value = state.city,
-                        onValueChange = { viewModel.onIntent(ProfileIntent.CityChanged(it)) },
-                        label = "Thành phố (VD: Hà Nội, TP.HCM)",
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() })
+                    CitySelectorField(
+                        selectedCity = state.city,
+                        onClick = {
+                            focusManager.clearFocus()
+                            showCityPicker = true
+                        },
+                        onClear = { viewModel.onIntent(ProfileIntent.CityChanged("")) }
                     )
 
                     // ── Lịch rảnh hàng tuần (tạm ẩn) ─────────────
@@ -966,6 +970,16 @@ fun ProfileSetupScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
         }
+    }
+
+    if (showCityPicker) {
+        CityPickerBottomSheet(
+            selectedCity = state.city.ifBlank { null },
+            onCitySelected = { selected ->
+                viewModel.onIntent(ProfileIntent.CityChanged(selected.orEmpty()))
+            },
+            onDismiss = { showCityPicker = false }
+        )
     }
 
     ProfileExtractionDialogsAndSheet(

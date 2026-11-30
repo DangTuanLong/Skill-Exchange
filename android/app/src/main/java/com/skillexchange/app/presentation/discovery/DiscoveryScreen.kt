@@ -406,21 +406,70 @@ fun DiscoveryScreen(
                 }
 
                 // City filter
+                var showCityPicker by remember { mutableStateOf(false) }
+                val canonicalSelectedCity = remember(state.selectedCity) {
+                    com.skillexchange.app.domain.model.VietnamCities.resolveCanonicalName(state.selectedCity)
+                        ?: state.selectedCity?.takeIf { it.isNotBlank() }
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Thành phố", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextPrimaryLight)
-                    val cities = listOf("Tất cả", "Hà Nội", "TP.HCM", "Đà Nẵng", "Cần Thơ", "Hải Phòng")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Tỉnh / Thành phố", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextPrimaryLight)
+                        TextButton(
+                            onClick = { showCityPicker = true },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Text("Xem 34 tỉnh/thành", fontSize = 12.sp, color = Brand500, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    val quickCities = remember {
+                        listOf("Tất cả", "Hà Nội", "TP. Hồ Chí Minh", "Đà Nẵng", "Hải Phòng", "Cần Thơ", "Huế")
+                    }
+                    val extraSelectedCity = canonicalSelectedCity?.takeIf { it !in quickCities }
+                    val displayCities = remember(quickCities, extraSelectedCity) {
+                        if (extraSelectedCity != null) {
+                            listOf("Tất cả", extraSelectedCity) + quickCities.drop(1)
+                        } else {
+                            quickCities
+                        }
+                    }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(cities) { city ->
-                            val selected = (state.selectedCity == null && city == "Tất cả") || state.selectedCity == city
+                        items(displayCities) { city ->
+                            val selected = (canonicalSelectedCity == null && city == "Tất cả") || canonicalSelectedCity == city
                             FilterChip(
                                 selected = selected,
                                 onClick = {
                                     viewModel.onIntent(DiscoveryIntent.CitySelected(if (city == "Tất cả") null else city))
                                 },
-                                label = { Text(city) }
+                                label = { Text(city) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Brand500,
+                                    selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                        item(key = "city_picker_more") {
+                            FilterChip(
+                                selected = false,
+                                onClick = { showCityPicker = true },
+                                label = { Text("Khác...") }
                             )
                         }
                     }
+                }
+                if (showCityPicker) {
+                    com.skillexchange.app.core.ui.component.CityPickerBottomSheet(
+                        selectedCity = state.selectedCity,
+                        allowClearAll = true,
+                        title = "Lọc theo tỉnh / thành phố",
+                        onCitySelected = { selected ->
+                            viewModel.onIntent(DiscoveryIntent.CitySelected(selected))
+                        },
+                        onDismiss = { showCityPicker = false }
+                    )
                 }
 
                 // Skill Type Filter (HAVE / WANT)

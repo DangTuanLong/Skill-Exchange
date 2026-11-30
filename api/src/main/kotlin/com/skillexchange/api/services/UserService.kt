@@ -44,6 +44,21 @@ infix fun Expression<*>.ilike(expr2: Expression<*>): Op<Boolean> = ILikeOp(this,
 
 class UserService {
 
+    companion object {
+        /**
+         * Sinh danh sách mẫu ILIKE (đã chuẩn hóa) cho bộ lọc thành phố để đảm bảo
+         * lọc "TP. Hồ Chí Minh" vẫn khớp cả dữ liệu cũ/seed lưu "TP.HCM".
+         */
+        internal fun citySearchPatterns(rawCity: String): List<String> {
+            val normalized = com.skillexchange.api.services.matching.MatchingCalculator.normalizeCityKey(rawCity)
+            return when (normalized) {
+                "ho chi minh" -> listOf("%ho chi minh%", "%hcm%", "%sai gon%")
+                null -> listOf("%${rawCity.trim()}%")
+                else -> listOf("%$normalized%")
+            }
+        }
+    }
+
     /**
      * Tìm kiếm users nâng cao với cursor pagination, đa danh mục (OR), lọc khoảng trình độ,
      * tìm kiếm mờ không dấu (DEC-013 unaccent + pg_trgm ILIKE) và loại trừ chính người gọi.
@@ -92,10 +107,14 @@ class UserService {
                     andWhere { SkillCategoriesTable.id inList categoryIds }
                 }
 
-                // Filter theo city: không dấu, case-insensitive
+                // Filter theo city: không dấu, case-insensitive, đồng bộ alias (VD: "TP. Hồ Chí Minh" <-> "TP.HCM")
                 city?.takeIf { it.isNotBlank() }?.let { c ->
-                    val unaccentCity = unaccent(stringLiteral("%$c%"))
-                    andWhere { unaccent(ProfilesTable.city) ilike unaccentCity }
+                    val patterns = citySearchPatterns(c)
+                    andWhere {
+                        patterns
+                            .map { pattern -> unaccent(ProfilesTable.city) ilike unaccent(stringLiteral(pattern)) }
+                            .reduce { acc, op -> acc or op }
+                    }
                 }
 
                 // Filter theo proficiency level range

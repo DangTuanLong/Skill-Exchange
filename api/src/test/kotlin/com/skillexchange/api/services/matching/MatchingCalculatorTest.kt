@@ -54,6 +54,24 @@ class MatchingCalculatorTest {
         assertEquals(1.0, MatchingCalculator.calculateLocationBonus("Hà Nội", "Hà Nội"))
         // Case-insensitive & trimmed
         assertEquals(1.0, MatchingCalculator.calculateLocationBonus("  Đà Nẵng ", "đà nẵng"))
+        // Normalized aliases, diacritics & administrative prefixes
+        assertEquals(1.0, MatchingCalculator.calculateLocationBonus("TP. Hồ Chí Minh", "TP.HCM"))
+        assertEquals(1.0, MatchingCalculator.calculateLocationBonus("TP. Hồ Chí Minh", "tphcm"))
+        assertEquals(1.0, MatchingCalculator.calculateLocationBonus("TP. Hồ Chí Minh", "Ho Chi Minh"))
+        assertEquals(1.0, MatchingCalculator.calculateLocationBonus("TP. Hồ Chí Minh", "Sài Gòn"))
+        assertEquals(1.0, MatchingCalculator.calculateLocationBonus("Hà Nội", "Thành phố Hà Nội"))
+        assertEquals(1.0, MatchingCalculator.calculateLocationBonus("Hà Nội", "ha noi"))
+        assertEquals(1.0, MatchingCalculator.calculateLocationBonus("Đắk Lắk", "Tỉnh Đắk Lắk"))
+        assertEquals(1.0, MatchingCalculator.calculateLocationBonus("Huế", "TP. Huế"))
+    }
+
+    @Test
+    fun `userService citySearchPatterns matches both canonical and legacy TP HCM`() {
+        val hcmPatterns = com.skillexchange.api.services.UserService.citySearchPatterns("TP. Hồ Chí Minh")
+        assertEquals(listOf("%ho chi minh%", "%hcm%", "%sai gon%"), hcmPatterns)
+
+        val hanoiPatterns = com.skillexchange.api.services.UserService.citySearchPatterns("Hà Nội")
+        assertEquals(listOf("%ha noi%"), hanoiPatterns)
     }
 
     @Test
