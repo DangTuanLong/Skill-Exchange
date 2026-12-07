@@ -69,7 +69,10 @@ jobs:
           R2_BUCKET_NAME: skillexchange-dev
           R2_PUBLIC_DOMAIN: https://ci-fake.r2.dev
           FIREBASE_PROJECT_ID: ci-fake-project
-        run: ./gradlew test build
+          GEMINI_API_KEY: ci-fake-gemini-key
+          JOB_SECRET: ci-fake-job-secret
+        # Dùng test + shadowJar (tránh shadowDistTar/startShadowScripts lỗi property mainClassName trên Gradle 9)
+        run: ./gradlew test shadowJar
 
   android:
     name: Android Build & Unit Test (Compose)
@@ -87,6 +90,58 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_MANAGER=""
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDK_MANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          elif [ -n "${ANDROID_SDK_ROOT:-}" ] && [ -x "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDK_MANAGER="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          if [ -n "$SDK_MANAGER" ]; then
+            yes | "$SDK_MANAGER" --licenses > /dev/null 2>&1 || true
+          fi
+
+      - name: Prepare google-services.json for CI
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "$GOOGLE_SERVICES_JSON" | base64 --decode > app/google-services.json
+          elif [ ! -f app/google-services.json ]; then
+            cat <<'EOF' > app/google-services.json
+          {
+            "project_info": {
+              "project_number": "123456789000",
+              "project_id": "skillexchange-ci-mock",
+              "storage_bucket": "skillexchange-ci-mock.firebasestorage.app"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:123456789000:android:0123456789abcdef012345",
+                  "android_client_info": {
+                    "package_name": "com.skillexchange.app"
+                  }
+                },
+                "oauth_client": [],
+                "api_key": [
+                  {
+                    "current_key": "AIzaSyDummyKeyForGitHubActionsCIOnly0000"
+                  }
+                ],
+                "services": {
+                  "appinvite_service": {
+                    "other_platform_oauth_client": []
+                  }
+                }
+              }
+            ],
+            "configuration_version": "1"
+          }
+          EOF
+          fi
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -96,5 +151,4 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run Android Unit Tests & Assemble Debug APK
-        run: ./gradlew testDebugUnitTest assembleDebug
-
+        run: ./gradlew testDebugUnitTest assembleDebug --max-workers=2
